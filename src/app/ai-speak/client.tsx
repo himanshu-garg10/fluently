@@ -11,6 +11,8 @@ import {
   RotateCcw,
   Languages,
   Lightbulb,
+  ArrowUpRight,
+  Theater,
 } from "lucide-react";
 import { LEVELS } from "@/lib/levels";
 import { GLOSSARY } from "@/lib/glossary";
@@ -240,7 +242,7 @@ export function AiSpeakClient() {
     serverHasKey;
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col px-4 py-8">
+    <div className="mx-auto flex max-w-4xl flex-col px-4 py-8 pb-24 sm:pb-10">
       <Reveal>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -536,6 +538,41 @@ export function AiSpeakClient() {
           </CardContent>
         </Card>
       </Reveal>
+
+      {/* Next up */}
+      <div className="mt-6">
+        <p className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          Next up
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Link
+            href="/practice"
+            className="group flex items-center gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-accent/40"
+          >
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Mic className="size-4" />
+            </span>
+            <span className="flex-1">
+              <span className="block font-medium">Practise a paragraph</span>
+              <span className="text-xs text-muted-foreground">Listen, record, get a score</span>
+            </span>
+            <ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+          </Link>
+          <Link
+            href="/scenarios"
+            className="group flex items-center gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-accent/40"
+          >
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Theater className="size-4" />
+            </span>
+            <span className="flex-1">
+              <span className="block font-medium">Run a real scene</span>
+              <span className="text-xs text-muted-foreground">Interview, hospital call, market</span>
+            </span>
+            <ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+          </Link>
+        </div>
+      </div>
     </div>
   );
 }

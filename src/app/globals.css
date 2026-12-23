@@ -6,8 +6,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-hanken);
-  --font-display: var(--font-fraunces);
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-bricolage);
   --font-mono: var(--font-geist-mono);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -38,21 +38,21 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* ── Warm paper & ink · light ───────────────────────────── */
+/* ── Paper & ink · light ──────────────────────────────── */
 :root {
   --radius: 0.8rem;
 
-  --background: oklch(0.978 0.006 90);
-  --foreground: oklch(0.25 0.02 45);
+  --background: oklch(0.982 0.009 90);
+  --foreground: oklch(0.23 0.015 280);
 
-  --card: oklch(0.996 0.004 92);
-  --card-foreground: oklch(0.25 0.02 45);
+  --card: oklch(0.999 0.005 92);
+  --card-foreground: oklch(0.23 0.015 280);
 
-  --popover: oklch(0.996 0.004 92);
-  --popover-foreground: oklch(0.25 0.02 45);
+  --popover: oklch(0.999 0.005 92);
+  --popover-foreground: oklch(0.23 0.015 280);
 
-  --primary: oklch(0.55 0.15 35);
-  --primary-foreground: oklch(0.985 0.012 80);
+  --primary: oklch(0.6 0.19 33);
+  --primary-foreground: oklch(0.99 0 0);
 
   --secondary: oklch(0.94 0.016 60);
   --secondary-foreground: oklch(0.32 0.03 45);
@@ -68,7 +68,7 @@
 
   --border: oklch(0.9 0.014 80);
   --input: oklch(0.9 0.014 80);
-  --ring: oklch(0.55 0.15 35);
+  --ring: oklch(0.6 0.19 33);
 
   --success: oklch(0.6 0.14 155);
   --success-foreground: oklch(0.985 0 0);
@@ -78,11 +78,11 @@
   --sidebar-border: oklch(0.9 0.014 80);
   --sidebar-accent: oklch(0.93 0.022 50);
   --sidebar-accent-foreground: oklch(0.32 0.03 45);
-  --sidebar-ring: oklch(0.55 0.15 35);
+  --sidebar-ring: oklch(0.6 0.19 33);
 
   /* brand motif strokes */
   --ink-line: oklch(0.3 0.03 45);
-  --paper: oklch(0.978 0.006 90);
+  --paper: oklch(0.982 0.009 90);
 }
 
 /* ── Warm umber · dark ──────────────────────────────────── */
@@ -96,7 +96,7 @@
   --popover: oklch(0.225 0.02 50);
   --popover-foreground: oklch(0.95 0.006 90);
 
-  --primary: oklch(0.7 0.15 35);
+  --primary: oklch(0.72 0.16 33);
   --primary-foreground: oklch(0.17 0.02 45);
 
   --secondary: oklch(0.28 0.03 50);
@@ -113,7 +113,7 @@
 
   --border: oklch(0.32 0.03 50);
   --input: oklch(0.32 0.03 50);
-  --ring: oklch(0.7 0.15 35);
+  --ring: oklch(0.72 0.16 33);
 
   --success: oklch(0.72 0.14 155);
   --success-foreground: oklch(0.15 0.02 155);
@@ -123,7 +123,7 @@
   --sidebar-border: oklch(0.32 0.03 50);
   --sidebar-accent: oklch(0.3 0.042 50);
   --sidebar-accent-foreground: oklch(0.95 0.006 90);
-  --sidebar-ring: oklch(0.7 0.15 35);
+  --sidebar-ring: oklch(0.72 0.16 33);
 
   --ink-line: oklch(0.8 0.05 60);
   --paper: oklch(0.19 0.016 50);
@@ -136,7 +136,7 @@
   body {
     background-color: var(--background);
     color: var(--foreground);
-    font-feature-settings: "ss01", "cv11";
+    line-height: 1.6;
     text-rendering: optimizeLegibility;
   }
   h1,
@@ -151,7 +151,7 @@ html {
 }
 
 ::selection {
-  background: oklch(0.55 0.15 35 / 0.22);
+  background: oklch(0.6 0.19 33 / 0.24);
   color: var(--foreground);
 }
 
@@ -169,14 +169,14 @@ html {
   bottom: -0.18em;
   height: 0.22em;
   background:
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 12' preserveAspectRatio='none'><path d='M4 7 C 40 2, 80 10, 120 5 S 180 8, 196 4' fill='none' stroke='%23B5561B' stroke-width='4' stroke-linecap='round'/></svg>")
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 12' preserveAspectRatio='none'><path d='M4 7 C 40 2, 80 10, 120 5 S 180 8, 196 4' fill='none' stroke='%23FF5A2D' stroke-width='4' stroke-linecap='round'/></svg>")
       center / 100% 100% no-repeat;
-  opacity: 0.85;
+  opacity: 0.9;
   pointer-events: none;
 }
 .dark .ink-underline::after {
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 12' preserveAspectRatio='none'><path d='M4 7 C 40 2, 80 10, 120 5 S 180 8, 196 4' fill='none' stroke='%23E8945A' stroke-width='4' stroke-linecap='round'/></svg>");
-  opacity: 0.9;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 12' preserveAspectRatio='none'><path d='M4 7 C 40 2, 80 10, 120 5 S 180 8, 196 4' fill='none' stroke='%23FF6E3F' stroke-width='4' stroke-linecap='round'/></svg>");
+  opacity: 0.95;
 }
 
 /* A faint paper grain — part of the paper-and-ink identity. */
@@ -199,6 +199,25 @@ html {
   50% {
     transform: scaleY(1);
   }
+}
+
+/* A calm expanding ring behind the record button while it listens. */
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.recording-pulse {
+  box-shadow: 0 0 0 0 rgb(244 63 94 / 0.5);
+  animation: pulse-ring 1.6s ease-out infinite;
 }
 
 @keyframes fade-up {
@@ -239,5 +258,9 @@ html {
   }
   [data-wave] {
     animation: none !important;
+  }
+  .recording-pulse {
+    animation: none !important;
+    box-shadow: 0 0 0 4px rgb(244 63 94 / 0.25);
   }
 }

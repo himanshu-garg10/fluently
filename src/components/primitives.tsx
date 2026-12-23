@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { Mic, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /* ───────────────────────────────────────────────────────────
@@ -90,27 +91,50 @@ export function Reveal({
 }
 
 /* ───────────────────────────────────────────────────────────
-   Waveform — a live recording visual. Bars pulse while
-   `active`; when stopped it shows a calm resting height.
-   Pure CSS (the wave-bar keyframe) — no audio analysis.
+   Waveform — two ways to run it:
+   • pass `level` (0–1) to drive bars from real mic volume.
+     Smooth, no looping — the bars follow what the user says.
+   • pass `active` for a decorative looping wave (mocks, art).
+   Both start at a calm resting height, so server + client render
+   identically on mount.
 ──────────────────────────────────────────────────────────── */
 export function Waveform({
   active,
-  bars = 28,
+  level,
+  bars = 32,
   className,
 }: {
-  active: boolean;
+  active?: boolean;
+  level?: number; // 0–1, drives real-mic mode when provided
   bars?: number;
   className?: string;
 }) {
+  const live = level !== undefined;
   return (
     <div
       className={cn("flex h-8 items-center gap-[3px] overflow-hidden", className)}
       aria-hidden
     >
       {Array.from({ length: bars }).map((_, i) => {
-        // Whole numbers + longhand animation props so the server-rendered
-        // HTML and the client hydration emit byte-identical style.
+        if (live) {
+          // Real-mic mode: a deterministic wave shape scaled by the volume.
+          const shape = 0.25 + 0.75 * Math.abs(Math.sin(i * 0.7 + 0.3));
+          const heightPct = Math.round(14 + level * 86 * shape);
+          return (
+            <span
+              key={i}
+              className="w-[3px] rounded-full bg-primary"
+              style={{
+                height: `${heightPct}%`,
+                transformOrigin: "center",
+                transition: "height 90ms ease-out, opacity .3s ease",
+                opacity: level > 0.02 ? 1 : 0.35,
+              }}
+            />
+          );
+        }
+        // Decorative looping mode — whole numbers + longhand props so
+        // hydration is byte-identical.
         const height = Math.round(20 + Math.abs(Math.sin(i * 0.9) * 60) + (i % 3) * 6);
         const durations = ["0.7", "0.8", "0.9", "1"];
         const dur = durations[i % 4];
@@ -135,6 +159,47 @@ export function Waveform({
         );
       })}
     </div>
+  );
+}
+
+/* ───────────────────────────────────────────────────────────
+   MicButton — the recording hero. A big thumb-sized round button
+   with a pulsing ring while it listens. The ring and the fill
+   are pure CSS; honours prefers-reduced-motion.
+──────────────────────────────────────────────────────────── */
+export function MicButton({
+  recording,
+  onClick,
+  label,
+  className,
+}: {
+  recording: boolean;
+  onClick: () => void;
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={label ?? (recording ? "Stop recording" : "Record yourself")}
+      className={cn(
+        "press relative flex size-16 shrink-0 items-center justify-center rounded-full text-white shadow-lg ring-1 ring-black/5",
+        recording ? "bg-rose-500" : "bg-primary text-primary-foreground",
+        className,
+      )}
+    >
+      {recording && (
+        <span
+          aria-hidden
+          className="recording-pulse pointer-events-none absolute inset-0 rounded-full"
+        />
+      )}
+      {recording ? (
+        <Square className="relative size-6" fill="currentColor" />
+      ) : (
+        <Mic className="relative size-6" />
+      )}
+    </button>
   );
 }
 

@@ -3,12 +3,14 @@
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  Mic,
-  Square,
   Play,
   Volume2,
   AlertCircle,
   Ear,
+  ArrowUpRight,
+  Mic,
+  Square,
+  Loader2,
 } from "lucide-react";
 import { LEVELS } from "@/lib/levels";
 import { SCENARIOS, type Scenario } from "@/lib/scenarios";
@@ -28,7 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ScoreRing } from "@/components/score-ring";
-import { Ink, Reveal, Waveform } from "@/components/primitives";
+import { Ink, Reveal, Waveform, MicButton } from "@/components/primitives";
 
 type Level = "basic" | "good" | "hard";
 
@@ -111,10 +113,10 @@ export function ScenariosClient() {
   const diff = result ? wordDiff(selected.lines, lastTranscript.current) : null;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:py-10">
+    <div className="mx-auto max-w-6xl px-4 py-8 pb-24 sm:py-10 sm:pb-10">
       <Reveal>
         <div className="mb-7">
-          <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+          <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">
             Situations you will <Ink>actually face</Ink>
           </h1>
           <p className="mt-2 max-w-lg text-sm text-muted-foreground">
@@ -209,31 +211,26 @@ export function ScenariosClient() {
 
                 {/* record control */}
                 {recording ? (
-                  <div className="mt-4 flex items-center gap-4 rounded-lg border border-rose-500/30 bg-rose-500/5 p-4">
-                    <button
-                      onClick={stopLines}
-                      className="press flex size-14 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white"
-                      aria-label="Stop recording"
-                    >
-                      <Square className="size-5" fill="currentColor" />
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <Waveform active />
-                      <p className="mt-2 truncate text-xs text-muted-foreground">
-                        {spoken || "Speaking…"}
-                      </p>
-                    </div>
+                  <div className="mt-4 flex flex-col items-center gap-3 rounded-xl border border-rose-500/30 bg-rose-500/5 p-5">
+                    <MicButton recording onClick={stopLines} />
+                    <Waveform level={recorder.level} className="w-full max-w-xs" />
+                    <p className="line-clamp-2 text-center text-xs text-muted-foreground">
+                      {spoken || "Listening…"}
+                    </p>
                   </div>
                 ) : (
-                  <Button
-                    className="press mt-4 h-14 w-full sm:h-auto"
-                    size="lg"
-                    onClick={recordLines}
-                    disabled={busy}
-                  >
-                    <Mic className="size-5" />
-                    {busy ? "Scoring…" : "Record the lines"}
-                  </Button>
+                  <div className="mt-4 flex flex-col items-center gap-3 py-2">
+                    {busy ? (
+                      <div className="flex items-center gap-2 rounded-full border bg-muted/40 px-5 py-3 text-sm text-muted-foreground">
+                        <Loader2 className="size-4 animate-spin text-primary" /> Scoring…
+                      </div>
+                    ) : (
+                      <MicButton recording={false} onClick={recordLines} />
+                    )}
+                    <p className="text-center text-sm text-muted-foreground">
+                      Say the lines out loud, then answer the three follow-ups below.
+                    </p>
+                  </div>
                 )}
 
                 {(error || recorder.error) && (
@@ -309,6 +306,41 @@ export function ScenariosClient() {
             </Link>
             .
           </p>
+        </div>
+      </div>
+
+      {/* Next up */}
+      <div className="mt-8">
+        <p className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          Next up
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Link
+            href="/practice"
+            className="group flex items-center gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-accent/40"
+          >
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Mic className="size-4" />
+            </span>
+            <span className="flex-1">
+              <span className="block font-medium">Try a quieter paragraph</span>
+              <span className="text-xs text-muted-foreground">Listen, record, get a score</span>
+            </span>
+            <ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+          </Link>
+          <Link
+            href="/ai-speak"
+            className="group flex items-center gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-accent/40"
+          >
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Ear className="size-4" />
+            </span>
+            <span className="flex-1">
+              <span className="block font-medium">Talk it through with the AI</span>
+              <span className="text-xs text-muted-foreground">Free conversation, out loud</span>
+            </span>
+            <ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+          </Link>
         </div>
       </div>
     </div>

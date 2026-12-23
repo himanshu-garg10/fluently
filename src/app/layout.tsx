@@ -1,24 +1,25 @@
 import type { Metadata } from "next";
-import { Fraunces, Hanken_Grotesk, Geist_Mono } from "next/font/google";
+import Link from "next/link";
+import { Bricolage_Grotesque, Inter, Geist_Mono } from "next/font/google";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 import { SiteNav } from "@/components/site-nav";
+import { MobileActions } from "@/components/mobile-actions";
 import { ThemeProvider } from "@/components/theme-provider";
 
-/* The two voices of the app: Fraunces carries the big display moments,
-   Hanken Grotesk does the everyday reading. */
-const hanken = Hanken_Grotesk({
-  variable: "--font-hanken",
+/* The two voices of the app: Bricolage Grotesque carries the big display
+   moments, Inter does the everyday reading. A single mono for numbers. */
+const bricolage = Bricolage_Grotesque({
+  variable: "--font-bricolage",
   subsets: ["latin"],
   display: "swap",
+  weight: ["400", "500", "600", "700", "800"],
 });
 
-const fraunces = Fraunces({
-  variable: "--font-fraunces",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
   display: "swap",
-  weight: ["500", "600", "700"],
-  style: ["normal", "italic"],
 });
 
 const mono = Geist_Mono({
@@ -70,14 +71,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${hanken.variable} ${fraunces.variable} ${mono.variable} h-full antialiased`}
+      className={`${bricolage.variable} ${inter.variable} ${mono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <body className="paper-grain relative min-h-full flex flex-col">
         <ThemeProvider>
           <SiteNav />
           <main className="relative z-10 flex-1">{children}</main>
-          <footer className="relative z-10 border-t border-border py-8">
+          <MobileActions />
+          <footer className="relative z-10 border-t border-border pb-28 pt-8 sm:pb-8">
             <div className="mx-auto max-w-6xl px-4 text-sm text-muted-foreground">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p>
@@ -86,6 +88,20 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 </p>
                 <p>Nothing here is an exam. Your data stays on your device.</p>
               </div>
+              <nav aria-label="Footer" className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-border/60 pt-4">
+                {[
+                  { href: "/practice", label: "Practice" },
+                  { href: "/ai-speak", label: "AI Speak" },
+                  { href: "/techniques", label: "Techniques" },
+                  { href: "/scenarios", label: "Scenarios" },
+                  { href: "/progress", label: "Progress" },
+                  { href: "/settings", label: "Settings" },
+                ].map((l) => (
+                  <Link key={l.href} href={l.href} className="hover:text-foreground">
+                    {l.label}
+                  </Link>
+                ))}
+              </nav>
             </div>
           </footer>
           <SpeedInsights />

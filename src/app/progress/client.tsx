@@ -65,7 +65,7 @@ export function ProgressClient() {
     .map((r) => r.score);
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:py-10">
+    <div className="mx-auto max-w-5xl px-4 py-8 pb-24 sm:py-10 sm:pb-10">
       <Reveal>
         <div className="mb-8">
           <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">

@@ -3,8 +3,6 @@
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  Mic,
-  Square,
   Play,
   Pause,
   Volume2,
@@ -17,6 +15,7 @@ import {
   ListOrdered,
   Waves,
   Ear,
+  ArrowUpRight,
 } from "lucide-react";
 import { LEVELS, levelInfo } from "@/lib/levels";
 import { PARAGRAPHS, TECHNIQUE_NAMES } from "@/lib/paragraphs";
@@ -48,7 +47,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ScoreRing } from "@/components/score-ring";
-import { Ink, Reveal, Waveform, ScoreTrend } from "@/components/primitives";
+import { Ink, Reveal, Waveform, ScoreTrend, MicButton } from "@/components/primitives";
 
 type Phase = "idle" | "recording" | "transcribing" | "result" | "error";
 
@@ -237,7 +236,7 @@ export function PracticeClient() {
   /* ───────────────────────────────────────────────────────── */
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:py-10">
+    <div className="mx-auto max-w-6xl px-4 py-8 pb-24 sm:py-10 sm:pb-10">
       {/* Header */}
       <Reveal>
         <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
@@ -469,45 +468,34 @@ export function PracticeClient() {
           <Card className="rounded-xl">
             <CardContent className="p-5 sm:p-6">
               <div className="flex items-center justify-between">
-                <h3 className="font-semibold">Your turn</h3>
-                {recorder.audioUrl && (
+                <h3 className="font-display text-lg font-semibold">Your turn</h3>
+                {recorder.audioUrl && phase !== "recording" && (
                   <Button size="sm" variant="ghost" onClick={() => recorder.cancel()}>
                     <RotateCcw className="size-4" /> Clear
                   </Button>
                 )}
               </div>
 
-              {phase !== "recording" && !recorder.audioUrl && (
-                <Button
-                  className="press mt-4 h-14 w-full sm:h-auto"
-                  size="lg"
-                  onClick={startRecording}
-                >
-                  <Mic className="size-5" /> Record yourself
-                </Button>
+              {(phase !== "recording" && !recorder.audioUrl) && (
+                <div className="flex flex-col items-center gap-3 py-5">
+                  <MicButton recording={false} onClick={startRecording} />
+                  <p className="max-w-xs text-center text-sm text-muted-foreground">
+                    Tap to record. Say the whole piece out loud, at your own pace.
+                  </p>
+                </div>
               )}
 
               {phase === "recording" && (
-                <div className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/5 p-4">
-                  <div className="flex items-center gap-4">
-                    <button
-                      onClick={stopRecording}
-                      className="press flex size-16 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white shadow-lg"
-                      aria-label="Stop recording"
-                    >
-                      <Square className="size-6" fill="currentColor" />
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="font-medium text-rose-600 dark:text-rose-400">
-                          Recording · {formatSeconds(recorder.elapsed)}
-                        </span>
-                      </div>
-                      <Waveform active className="mt-2" />
-                      <p className="mt-2 truncate text-xs text-muted-foreground">
-                        {transcript || "Listening…"}
-                      </p>
+                <div className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/5 p-5">
+                  <div className="flex flex-col items-center gap-3">
+                    <MicButton recording onClick={stopRecording} />
+                    <Waveform level={recorder.level} className="w-full max-w-sm" />
+                    <div className="flex items-center gap-2 text-sm text-rose-600 dark:text-rose-400">
+                      <span className="font-medium">Recording · {formatSeconds(recorder.elapsed)}</span>
                     </div>
+                    <p className="line-clamp-2 text-center text-xs text-muted-foreground">
+                      {transcript || "Listening…"}
+                    </p>
                   </div>
                 </div>
               )}
@@ -617,6 +605,20 @@ export function PracticeClient() {
                       >
                         <Check className="size-4" /> Next paragraph
                       </Button>
+                      {result.score >= 80 && paragraph.level !== "hard" && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-primary"
+                          onClick={() =>
+                            chooseLevel(
+                              paragraph.level === "basic" ? "good" : "hard",
+                            )
+                          }
+                        >
+                          <ArrowUpRight className="size-4" /> Ready for a harder one
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </CardContent>
@@ -638,34 +640,39 @@ export function PracticeClient() {
         </div>
       </div>
 
-      <div className="mt-8 text-center text-sm text-muted-foreground">
-        Want a different kind of practice?{" "}
-        <Link href="/techniques" className="text-primary underline underline-offset-2">
-          The technique library
-        </Link>{" "}
-        or{" "}
-        <Link href="/ai-speak" className="text-primary underline underline-offset-2">
-          talk to the AI
-        </Link>
-        .
-      </div>
-
-      {/* Thumb-sized, always-visible record button (mobile) */}
-      <div className="fixed bottom-5 right-5 z-40 sm:hidden">
-        <button
-          onClick={phase === "recording" ? stopRecording : startRecording}
-          className={cn(
-            "press flex size-16 items-center justify-center rounded-full shadow-xl ring-1 ring-black/5",
-            phase === "recording" ? "bg-rose-500 text-white" : "bg-primary text-primary-foreground",
-          )}
-          aria-label={phase === "recording" ? "Stop recording" : "Record"}
-        >
-          {phase === "recording" ? (
-            <Square className="size-6" fill="currentColor" />
-          ) : (
-            <Mic className="size-6" />
-          )}
-        </button>
+      {/* Next up — after any completed action, show where to go */}
+      <div className="mt-8">
+        <p className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          Next up
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Link
+            href="/techniques"
+            className="group flex items-center gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-accent/40"
+          >
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Waves className="size-4" />
+            </span>
+            <span className="flex-1">
+              <span className="block font-medium">Do the drills</span>
+              <span className="text-xs text-muted-foreground">Breathing, shadowing, twisters</span>
+            </span>
+            <ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+          </Link>
+          <Link
+            href="/ai-speak"
+            className="group flex items-center gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-accent/40"
+          >
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Ear className="size-4" />
+            </span>
+            <span className="flex-1">
+              <span className="block font-medium">Talk to the AI</span>
+              <span className="text-xs text-muted-foreground">Real conversation, out loud</span>
+            </span>
+            <ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+          </Link>
+        </div>
       </div>
     </div>
   );
