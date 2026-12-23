@@ -34,10 +34,32 @@ function buildSystemPrompt(topic: string, level: string): string {
   ].join(" ");
 }
 
+/** Server-side fallback keys — configured once in the host's environment. */
+function serverKey(provider: string) {
+  if (provider === "anthropic") return process.env.ANTHROPIC_API_KEY ?? "";
+  return process.env.OPENAI_API_KEY ?? "";
+}
+
+/**
+ * Exposes only which providers are configured server-side (never the keys),
+ * so the UI can hide the "add a key" banner when the server already has one.
+ */
+export function GET() {
+  return NextResponse.json({
+    openai: Boolean(process.env.OPENAI_API_KEY),
+    anthropic: Boolean(process.env.ANTHROPIC_API_KEY),
+  });
+}
+
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
-  const provider: string = body?.provider ?? "openai";
-  const apiKey: string = body?.apiKey ?? "";
+  // "none" (default in settings) means "use whatever the server has".
+  const provider: string =
+    body?.provider && body.provider !== "none"
+      ? body.provider
+      : "openai";
+  const userKey: string = body?.apiKey ?? "";
+  const apiKey: string = userKey || serverKey(provider);
   const model: string =
     (provider === "anthropic" && body?.model) ||
     (provider === "anthropic" ? "claude-haiku-4-5" : "gpt-4o-mini");
@@ -54,7 +76,10 @@ export async function POST(req: NextRequest) {
 
   if (!apiKey || !/^[a-zA-Z0-9._-]{10,}$/.test(apiKey)) {
     return NextResponse.json(
-      { error: "An API key is required. Add one in Settings." },
+      {
+        error:
+          "No API key available. Add one in Settings, or configure OPENAI_API_KEY on the server.",
+      },
       { status: 400 },
     );
   }

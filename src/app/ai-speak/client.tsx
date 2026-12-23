@@ -64,7 +64,16 @@ export function AiSpeakClient() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
+  const [serverHasKey, setServerHasKey] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Ask the server whether it already has an AI key configured.
+  useEffect(() => {
+    fetch("/api/chat/config")
+      .then((r) => r.json())
+      .then((c) => setServerHasKey(Boolean(c.openai || c.anthropic)))
+      .catch(() => setServerHasKey(false));
+  }, []);
 
   const { settings, addChatLog } = useAppStore();
   const recorder = useRecorder();
@@ -185,7 +194,9 @@ export function AiSpeakClient() {
     if (input.trim()) sendUser(input);
   }
 
-  const hasKey = settings.provider !== "none" && settings.apiKey.length > 0;
+  const hasKey =
+    (settings.provider !== "none" && settings.apiKey.length > 0) ||
+    serverHasKey;
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col px-4 py-8">

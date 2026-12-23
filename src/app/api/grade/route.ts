@@ -5,15 +5,25 @@ import { NextRequest, NextResponse } from "next/server";
  * Body: { apiKey, model?, target, transcript, provider? }
  * Returns: { score, feedback, missing, tips }
  */
+/** Server-side fallback key — set OPENAI_API_KEY (or ANTHROPIC_API_KEY) on the host. */
+function serverKey(provider: string) {
+  if (provider === "anthropic") return process.env.ANTHROPIC_API_KEY ?? "";
+  return process.env.OPENAI_API_KEY ?? "";
+}
+
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
-  const provider: string = body?.provider ?? "openai";
-  const apiKey: string = body?.apiKey ?? "";
+  const provider: string =
+    body?.provider && body.provider !== "none" ? body.provider : "openai";
+  const apiKey: string = body?.apiKey || serverKey(provider);
   const target: string = body?.target ?? "";
   const transcript: string = body?.transcript ?? "";
 
   if (!apiKey || !target || !transcript) {
-    return NextResponse.json({ error: "apiKey, target and transcript required." }, { status: 400 });
+    return NextResponse.json(
+      { error: "No API key available. Set OPENAI_API_KEY on the server, or add one in Settings." },
+      { status: 400 },
+    );
   }
 
   const prompt = `You are an English pronunciation and fluency coach. A learner was supposed to say this exactly:
