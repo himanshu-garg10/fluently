@@ -3,25 +3,30 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  MessageCircle,
   Mic,
   Send,
   Volume2,
   Loader2,
   AlertCircle,
   RotateCcw,
-  Settings as SettingsIcon,
-  Ear,
+  Languages,
+  Lightbulb,
 } from "lucide-react";
 import { LEVELS } from "@/lib/levels";
+import { GLOSSARY } from "@/lib/glossary";
 import { useAppStore } from "@/lib/store";
-import { speak, stopSpeaking, transcribe, sttSupported } from "@/lib/web-speech";
+import {
+  speak,
+  stopSpeaking,
+  transcribe,
+  sttSupported,
+  type Accent,
+} from "@/lib/web-speech";
 import { useRecorder } from "@/hooks/use-recorder";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -31,16 +36,24 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
+import { Ink, Reveal } from "@/components/primitives";
 
 const TOPICS = [
   "Introduce yourself",
   "Your favorite food",
   "A recent trip",
-  "Work / studies",
+  "Work or studies",
   "Movies & TV",
   "Your city",
-  "A skill you're learning",
+  "A skill you are learning",
   "Free talk",
+];
+
+const ACCENTS: { id: Accent; label: string }[] = [
+  { id: "neutral", label: "Neutral" },
+  { id: "indian", label: "Indian" },
+  { id: "us", label: "US" },
+  { id: "uk", label: "UK" },
 ];
 
 interface Msg {
@@ -48,13 +61,27 @@ interface Msg {
   role: "user" | "assistant";
   text: string;
   correction?: string;
+  /** Hinglish helper: glossary words found in this message */
+  hints?: { word: string; hindi: string }[];
 }
 
 const GREETING: Msg = {
   id: 0,
   role: "assistant",
-  text: "Hi! I'm Fluen, your practice partner. Pick a topic below (or just start talking) and we'll keep it simple. I'll listen, reply in plain English, and gently point out at most one thing to polish per turn.",
+  text: "Hi. I am Fluen, your practice partner. Pick a topic, or just start talking. I will keep it simple, reply out loud, and gently point out at most one thing to polish.",
 };
+
+/** Find glossary words present in a piece of text. */
+function findHints(text: string): { word: string; hindi: string }[] {
+  const lower = text.toLowerCase();
+  const found: { word: string; hindi: string }[] = [];
+  for (const g of GLOSSARY) {
+    const key = g.word.toLowerCase().split(" ")[0]; // match on the head word
+    if (lower.includes(key)) found.push({ word: g.word, hindi: g.hindi });
+    if (found.length >= 4) break;
+  }
+  return found;
+}
 
 export function AiSpeakClient() {
   const [topic, setTopic] = useState("Free talk");
@@ -67,7 +94,6 @@ export function AiSpeakClient() {
   const [serverHasKey, setServerHasKey] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // Ask the server whether it already has an AI key configured.
   useEffect(() => {
     fetch("/api/chat/config")
       .then((r) => r.json())
@@ -75,7 +101,7 @@ export function AiSpeakClient() {
       .catch(() => setServerHasKey(false));
   }, []);
 
-  const { settings, addChatLog } = useAppStore();
+  const { settings, setSettings, addChatLog } = useAppStore();
   const recorder = useRecorder();
   const idRef = useRef(1);
 
@@ -88,7 +114,11 @@ export function AiSpeakClient() {
 
   function speakOut(text: string) {
     stopSpeaking();
-    speak(text, { voice: settings.voice, rate: settings.rate, pitch: 1 });
+    speak(text, {
+      voice: settings.voice,
+      rate: settings.rate,
+      accent: settings.accent,
+    });
   }
 
   async function sendUser(text: string) {
@@ -96,7 +126,12 @@ export function AiSpeakClient() {
     if (!trimmed || busy) return;
     setInput("");
     setError(null);
-    const userMsg: Msg = { id: idRef.current++, role: "user", text: trimmed };
+    const userMsg: Msg = {
+      id: idRef.current++,
+      role: "user",
+      text: trimmed,
+      hints: settings.hinglish ? findHints(trimmed) : undefined,
+    };
     const history = [...messages, userMsg];
     setMessages(history);
     setBusy(true);
@@ -111,6 +146,7 @@ export function AiSpeakClient() {
           model: settings.model,
           topic,
           level,
+          accent: settings.accent,
           messages: history.map((m) => ({ role: m.role, content: m.text })),
         }),
       });
@@ -118,28 +154,35 @@ export function AiSpeakClient() {
       if (!res.ok) throw new Error(data.error || "Request failed");
 
       const reply: string = data.reply;
-      const match = reply.match(/\(gentle fix: "?([^"()]+)"? should be "?([^"()]+)"?\)/i);
+      const match = reply.match(
+        /\(gentle fix: "?([^"()]+)"? should be "?([^"()]+)"?\)/i,
+      );
       const correction = match ? `“${match[1]}” → “${match[2]}”` : undefined;
-      const clean = reply.replace(match ? match[0] : "", "").trim();
+      const clean = match ? reply.replace(match[0], "").trim() : reply;
       setMessages((prev) => [
         ...prev,
-        { id: idRef.current++, role: "assistant", text: clean, correction },
+        {
+          id: idRef.current++,
+          role: "assistant",
+          text: clean,
+          correction,
+          hints: settings.hinglish ? findHints(clean) : undefined,
+        },
       ]);
-      if (navigator.vibrate) navigator.vibrate(40);
-      speakOut(clean);
+      if (settings.autoPlayReplies) speakOut(clean);
     } catch (e: any) {
       if (e?.message?.includes("API key")) {
         setError(
-          "No AI provider connected. Add an OpenAI or Anthropic key in Settings — or just type and read my replies out loud instead.",
+          "No AI provider connected. Add an OpenAI or Anthropic key in Settings, or just type and read the on-screen replies out loud yourself.",
         );
       } else {
-        setError(e?.message ?? "Could not reach the AI. Check your connection or API key.");
+        setError(e?.message ?? "Could not reach the AI. Check your connection or key.");
       }
     } finally {
       setBusy(false);
       addChatLog({
         date: Date.now(),
-        turns: Math.floor((history.length - 1) / 1),
+        turns: Math.max(1, Math.floor(history.length / 2)),
         topic,
       });
     }
@@ -147,13 +190,12 @@ export function AiSpeakClient() {
 
   async function startVoice() {
     if (listening) {
-      // stop the live STT session and send whatever we captured
       await stopVoiceAndSend();
       return;
     }
     setError(null);
     if (!sttSupported()) {
-      setError("Live voice input isn't available in this browser — type instead, or use the record button to send a voice memo.");
+      setError("Live voice input is not available in this browser. Type instead, or use the record button to send a voice memo.");
       return;
     }
     setListening(true);
@@ -169,7 +211,6 @@ export function AiSpeakClient() {
     }
   }
 
-  /** Record a voice memo with MediaRecorder and send its transcription */
   async function recordMemo() {
     if (listening) return;
     setError(null);
@@ -184,7 +225,7 @@ export function AiSpeakClient() {
     } catch {
       setListening(false);
       if (recorder.audioUrl) {
-        setError("Voice memo recorded, but transcription failed — play it back below to compare with the AI.");
+        setError("Voice memo recorded, but transcription failed. Play it back below to compare with the AI.");
       }
     }
   }
@@ -200,19 +241,33 @@ export function AiSpeakClient() {
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col px-4 py-8">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-            <MessageCircle className="size-6 text-primary" /> AI conversation
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Speak or type. Fluen listens, replies in plain English, and corrects
-            just one thing at a time.
-          </p>
+      <Reveal>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+              Talk to <Ink>Fluen</Ink>
+            </h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Speak or type. Fluen listens, replies out loud, and corrects just
+              one thing at a time.
+            </p>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setMessages([GREETING])}
+            aria-label="Reset conversation"
+          >
+            <RotateCcw className="size-4" />
+          </Button>
         </div>
-        <div className="flex items-center gap-2">
+      </Reveal>
+
+      {/* topic / level / accent / hinglish */}
+      <Reveal delay={60}>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
           <Select value={topic} onValueChange={setTopic}>
-            <SelectTrigger className="w-44">
+            <SelectTrigger className="w-40">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -235,16 +290,38 @@ export function AiSpeakClient() {
               ))}
             </SelectContent>
           </Select>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setMessages([GREETING])}
-            aria-label="Reset conversation"
+          <Select
+            value={settings.accent}
+            onValueChange={(v) => setSettings({ accent: v as Accent })}
           >
-            <RotateCcw className="size-4" />
-          </Button>
+            <SelectTrigger className="w-32">
+              <Languages className="mr-1 size-3.5 text-muted-foreground" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ACCENTS.map((a) => (
+                <SelectItem key={a.id} value={a.id}>
+                  {a.label} accent
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <button
+            onClick={() => setSettings({ hinglish: !settings.hinglish })}
+            className={cn(
+              "press flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+              settings.hinglish
+                ? "bg-primary/10 text-primary"
+                : "bg-muted text-muted-foreground hover:text-foreground",
+            )}
+            aria-pressed={settings.hinglish}
+          >
+            <Lightbulb className="size-3.5" />
+            Hinglish helper
+          </button>
         </div>
-      </div>
+      </Reveal>
 
       {!hasKey && (
         <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
@@ -273,14 +350,11 @@ export function AiSpeakClient() {
           {messages.map((m) => (
             <div
               key={m.id}
-              className={cn(
-                "flex",
-                m.role === "user" ? "justify-end" : "justify-start",
-              )}
+              className={cn("flex", m.role === "user" ? "justify-end" : "justify-start")}
             >
               <div
                 className={cn(
-                  "max-w-[78%] rounded-xl px-3.5 py-2.5 text-[15px] leading-6",
+                  "max-w-[80%] rounded-xl px-3.5 py-2.5 text-[15px] leading-6",
                   m.role === "user"
                     ? "bg-primary text-primary-foreground"
                     : "border bg-card",
@@ -288,7 +362,7 @@ export function AiSpeakClient() {
               >
                 {m.role === "assistant" && (
                   <div className="mb-1 flex items-center gap-2">
-                    <span className="text-xs font-semibold text-primary">
+                    <span className="font-display text-sm font-semibold text-primary">
                       Fluen
                     </span>
                     {m.correction && (
@@ -298,7 +372,11 @@ export function AiSpeakClient() {
                     )}
                     <button
                       onClick={() => speakOut(m.text)}
-                      className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      className={cn(
+                        "ml-auto rounded p-1",
+                        m.role === "assistant" &&
+                          "text-muted-foreground hover:bg-accent hover:text-foreground",
+                      )}
                       aria-label="Read aloud"
                     >
                       <Volume2 className="size-3.5" />
@@ -306,11 +384,42 @@ export function AiSpeakClient() {
                   </div>
                 )}
                 {m.text}
+
+                {m.hints && m.hints.length > 0 && (
+                  <div
+                    className={cn(
+                      "mt-2 space-y-1 border-t pt-2 text-xs",
+                      m.role === "user"
+                        ? "border-white/20"
+                        : "border-border",
+                    )}
+                  >
+                    <p
+                      className={cn(
+                        "font-medium uppercase tracking-wide",
+                        m.role === "user"
+                          ? "text-white/70"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      Hinglish
+                    </p>
+                    {m.hints.map((h, i) => (
+                      <p
+                        key={i}
+                        className={m.role === "user" ? "text-white/85" : "text-foreground/85"}
+                      >
+                        <span className="font-medium">{h.word}</span>{" "}
+                        — {h.hindi}
+                      </p>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           ))}
           {busy && (
-            <div className="flex items-center gap-2 rounded-xl bg-card px-3.5 py-2.5 text-sm text-muted-foreground w-fit">
+            <div className="flex w-fit items-center gap-2 rounded-xl bg-card px-3.5 py-2.5 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" /> Fluen is thinking…
             </div>
           )}
@@ -320,7 +429,7 @@ export function AiSpeakClient() {
         <div className="border-t p-3">
           {listening && (
             <div className="mb-2 flex items-center gap-2 text-sm text-rose-500">
-              <Ear className="size-4 animate-pulse" />
+              <Languages className="size-4 animate-pulse" />
               Listening — speak now, tap the mic again to send…
             </div>
           )}
@@ -346,7 +455,7 @@ export function AiSpeakClient() {
               <Button
                 onClick={startVoice}
                 variant={listening ? "default" : "outline"}
-                className={cn("h-12 shrink-0", listening && "bg-rose-500")}
+                className={cn("press h-12 shrink-0", listening && "bg-rose-500")}
                 aria-label="Voice input"
               >
                 <Mic className="size-5" />
@@ -355,7 +464,7 @@ export function AiSpeakClient() {
               <Button
                 onClick={recordMemo}
                 variant={listening ? "default" : "outline"}
-                className={cn("h-12 shrink-0", listening && "bg-rose-500")}
+                className={cn("press h-12 shrink-0", listening && "bg-rose-500")}
                 aria-label="Record voice memo"
               >
                 <Mic className="size-5" />
@@ -364,7 +473,7 @@ export function AiSpeakClient() {
             <Button
               onClick={() => sendUser(input)}
               disabled={busy || (!input.trim() && !listening)}
-              className="h-12 shrink-0"
+              className="press h-12 shrink-0"
             >
               <Send className="size-5" />
             </Button>
@@ -382,51 +491,51 @@ export function AiSpeakClient() {
                 href="/settings"
                 className="ml-auto flex shrink-0 items-center gap-1 font-medium underline"
               >
-                <SettingsIcon className="size-3" /> Settings
+                Settings
               </Link>
             </div>
           )}
           <p className="mt-2 text-center text-[11px] text-muted-foreground">
-            Tip: tap the speaker icon on any reply to shadow it — listen, then
-            repeat it out loud.
+            Tap the speaker on any reply to shadow it — listen, then repeat out loud.
           </p>
         </div>
       </Card>
 
       {/* Voice settings */}
-      <Card className="mt-4 rounded-xl">
-        <CardContent className="flex flex-wrap items-center gap-4 p-4">
-          <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-            <Volume2 className="size-4" /> Reply voice speed
-          </div>
-          <Slider
-            value={[Math.round(settings.rate * 100)]}
-            min={50}
-            max={140}
-            step={5}
-            onValueChange={(v) =>
-              useAppStore.getState().setSettings({ rate: v[0] / 100 })
-            }
-            className="w-40"
-          />
-          <span className="text-sm text-muted-foreground">
-            {Math.round(settings.rate * 100)}%
-          </span>
-          <div className="ml-auto flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                speakOut(
-                  "Hi, I'm Fluen. This is how I sound when I reply to you. We can talk about anything, at your pace.",
-                )
-              }
-            >
-              <Volume2 className="size-4" /> Test voice
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+      <Reveal delay={40}>
+        <Card className="mt-4 rounded-xl">
+          <CardContent className="flex flex-wrap items-center gap-4 p-4">
+            <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+              <Volume2 className="size-4" /> Reply voice speed
+            </div>
+            <Slider
+              value={[Math.round(settings.rate * 100)]}
+              min={50}
+              max={140}
+              step={5}
+              onValueChange={(v) => setSettings({ rate: v[0] / 100 })}
+              className="w-40"
+            />
+            <span className="text-sm text-muted-foreground">
+              {Math.round(settings.rate * 100)}%
+            </span>
+            <div className="ml-auto flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="press"
+                onClick={() =>
+                  speakOut(
+                    "Hi, I am Fluen. This is how I sound when I reply to you. We can talk about anything, at your pace.",
+                  )
+                }
+              >
+                <Volume2 className="size-4" /> Test voice
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </Reveal>
     </div>
   );
 }

@@ -24,10 +24,14 @@ interface ChatMessage {
   content: string;
 }
 
-function buildSystemPrompt(topic: string, level: string): string {
+function buildSystemPrompt(topic: string, level: string, accent?: string): string {
+  const accentLine =
+    accent && accent !== "neutral"
+      ? `Lean naturally toward ${accent === "indian" ? "Indian" : accent === "uk" ? "British" : "American"} phrasing where it fits, without forcing it.`
+      : "";
   return [
     "You are Fluen, a warm, patient English conversation coach.",
-    `The learner chose level "${level}" and topic "${topic || "free talk"}".`,
+    `The learner chose level "${level}" and topic "${topic || "free talk"}". ${accentLine}`,
     "Keep replies SHORT: 2–4 sentences. Ask one question at a time.",
     "Match your vocabulary to the learner's ability, and gently correct at most one mistake per reply using: (gentle fix: '...' should be '...'). Never lecture.",
     "Be encouraging and natural. Never mention that you are an AI or a model.",
@@ -65,6 +69,7 @@ export async function POST(req: NextRequest) {
     (provider === "anthropic" ? "claude-haiku-4-5" : "gpt-4o-mini");
   const topic: string = body?.topic ?? "";
   const level: string = body?.level ?? "basic";
+  const accent: string = body?.accent ?? "";
   const history: ChatMessage[] = Array.isArray(body?.messages)
     ? body.messages
         .filter(
@@ -91,7 +96,7 @@ export async function POST(req: NextRequest) {
   }
 
   const messages = [
-    { role: "system" as const, content: buildSystemPrompt(topic, level) },
+    { role: "system" as const, content: buildSystemPrompt(topic, level, accent) },
     ...history,
   ];
 
@@ -108,7 +113,7 @@ export async function POST(req: NextRequest) {
             messages: messages
               .filter((m) => m.role !== "system")
               .map((m) => ({ role: m.role, content: m.content })),
-            system: buildSystemPrompt(topic, level),
+            system: buildSystemPrompt(topic, level, accent),
           }),
         },
       );

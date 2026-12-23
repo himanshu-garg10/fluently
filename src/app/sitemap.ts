@@ -9,6 +9,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/practice",
     "/ai-speak",
     "/techniques",
+    "/scenarios",
+    "/progress",
     "/settings",
   ];
   return routes.map((path) => ({

@@ -28,25 +28,48 @@ export function listEnglishVoices(): SpeechSynthesisVoice[] {
   return englishVoices();
 }
 
+export type Accent = "neutral" | "indian" | "us" | "uk";
+
 export interface TtsOptions {
   voice?: string; // voice.name
+  /** When no explicit voice is set, prefer a voice matching this accent. */
+  accent?: Accent;
   rate?: number; // 0.2–2
   pitch?: number; // 0–2
   lang?: string;
   onEnd?: () => void;
 }
 
+/** Pick an installed voice that matches a target accent, or undefined. */
+export function accentVoice(accent?: Accent): SpeechSynthesisVoice | undefined {
+  if (!accent || accent === "neutral") return undefined;
+  const want =
+    accent === "indian" ? "en-in" : accent === "uk" ? "en-gb" : "en-us";
+  const voices = listEnglishVoices();
+  return (
+    voices.find((v) => v.lang.toLowerCase().replace("_", "-") === want) ??
+    voices.find((v) => v.lang.toLowerCase().startsWith(want.slice(0, 3)))
+  );
+}
+
 export function speak(text: string, opts: TtsOptions = {}) {
   if (!ttsSupported()) return false;
   window.speechSynthesis.cancel();
   const utter = new SpeechSynthesisUtterance(text);
-  utter.lang = opts.lang ?? "en-US";
+  const named =
+    (opts.voice &&
+      listEnglishVoices().find((v) => v.name === opts.voice)) ||
+    accentVoice(opts.accent);
+  utter.lang =
+    opts.lang ??
+    (opts.accent === "indian"
+      ? "en-IN"
+      : opts.accent === "uk"
+        ? "en-GB"
+        : "en-US");
   utter.rate = clamp(opts.rate ?? 0.95, 0.2, 2);
   utter.pitch = clamp(opts.pitch ?? 1, 0, 2);
-  const voices = listEnglishVoices();
-  const named = voices.find((v) => v.name === opts.voice);
   if (named) utter.voice = named;
-  else if (voices.length) utter.voice = voices[0];
   utter.onend = () => opts.onEnd?.();
   utter.onerror = () => opts.onEnd?.();
   window.speechSynthesis.speak(utter);
@@ -235,4 +258,86 @@ export function compareSpeech(target: string, spoken: string): ComparisonResult 
     transcriptClean: spoken.trim(),
     targetClean: target.trim(),
   };
+}
+
+/* ── Per-word diff (green / yellow / red) ─────────────────── */
+/* For each target word, decide: said it (hit), said a close
+   version (soft), or missed it (miss). Fuzzy only for words of
+   4+ letters, edit distance 1, so real typos count as "close." */
+
+export type WordStatus = "hit" | "soft" | "miss";
+export interface WordDiff {
+  words: WordStatus[]; // one per normalized target word
+  matched: number;
+  soft: number;
+  missed: number;
+}
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length,
+    n = b.length;
+  if (Math.abs(m - n) > 2) return 99;
+  const dp = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const cur = dp[j];
+      dp[j] = Math.min(
+        dp[j] + 1,
+        dp[j - 1] + 1,
+        prev + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+      prev = cur;
+    }
+  }
+  return dp[n];
+}
+
+export function wordDiff(target: string, spoken: string): WordDiff {
+  const t = normalize(target);
+  const s = normalize(spoken);
+  const sSet = new Set(s);
+  const words: WordStatus[] = t.map((tw) => {
+    if (sSet.has(tw)) return "hit";
+    if (tw.length >= 4) {
+      const close = s.some((sw) => sw !== tw && levenshtein(tw, sw) <= 1);
+      if (close) return "soft";
+    }
+    return "miss";
+  });
+  return {
+    words,
+    matched: words.filter((w) => w === "hit").length,
+    soft: words.filter((w) => w === "soft").length,
+    missed: words.filter((w) => w === "miss").length,
+  };
+}
+
+/* ── Fluency metrics, all computed on-device ─────────────── */
+
+export const FILLERS = new Set([
+  "uh", "um", "uhm", "erm", "er", "mmm", "mm", "mhm", "mmh", "ah", "ahh",
+]);
+
+export interface FluencyMetrics {
+  wordsPerMinute: number;
+  fillers: number;
+  /** estimated silent pauses (idle time that was not words) */
+  pauses: number;
+  spokenWords: number;
+}
+
+export function fluencyMetrics(transcript: string, elapsedSec: number): FluencyMetrics {
+  const words = normalize(transcript);
+  const spokenWords = words.length;
+  const minutes = Math.max(elapsedSec, 1) / 60;
+  const wordsPerMinute = Math.round(spokenWords / minutes);
+  const fillers = words.filter((w) => FILLERS.has(w)).length;
+  // A comfortable reading pace is roughly 3 words/sec; the gap between
+  // the time that implies and the actual elapsed time is silence we count.
+  const estActiveSec = spokenWords / 3;
+  const idleSec = Math.max(0, elapsedSec - estActiveSec);
+  const pauses = Math.round(idleSec / 0.7);
+  return { wordsPerMinute, fillers, pauses, spokenWords };
 }

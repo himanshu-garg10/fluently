@@ -1,18 +1,30 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Fraunces, Hanken_Grotesk, Geist_Mono } from "next/font/google";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 import { SiteNav } from "@/components/site-nav";
 import { ThemeProvider } from "@/components/theme-provider";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+/* The two voices of the app: Fraunces carries the big display moments,
+   Hanken Grotesk does the everyday reading. */
+const hanken = Hanken_Grotesk({
+  variable: "--font-hanken",
   subsets: ["latin"],
+  display: "swap",
 });
 
-const geistMono = Geist_Mono({
+const fraunces = Fraunces({
+  variable: "--font-fraunces",
+  subsets: ["latin"],
+  display: "swap",
+  weight: ["500", "600", "700"],
+  style: ["normal", "italic"],
+});
+
+const mono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  display: "swap",
 });
 
 const SITE_NAME = "Fluently";
@@ -58,21 +70,21 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${hanken.variable} ${fraunces.variable} ${mono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col">
+      <body className="paper-grain relative min-h-full flex flex-col">
         <ThemeProvider>
           <SiteNav />
-          <main className="flex-1">{children}</main>
-          <footer className="border-t border-border py-8">
+          <main className="relative z-10 flex-1">{children}</main>
+          <footer className="relative z-10 border-t border-border py-8">
             <div className="mx-auto max-w-6xl px-4 text-sm text-muted-foreground">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p>
-                  <strong className="text-foreground">Fluently</strong> —
-                  practice English out loud, one paragraph at a time.
+                  <strong className="font-display text-foreground">Fluently</strong>{" "}
+                  — practice English out loud, one paragraph at a time.
                 </p>
-                <p>Built for learners · your data stays on your device</p>
+                <p>Nothing here is an exam. Your data stays on your device.</p>
               </div>
             </div>
           </footer>

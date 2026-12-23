@@ -12,9 +12,11 @@ import {
   Check,
   Loader2,
   AlertCircle,
-  TrendingUp,
-  Lightbulb,
   Repeat,
+  Timer,
+  ListOrdered,
+  Waves,
+  Ear,
 } from "lucide-react";
 import { LEVELS, levelInfo } from "@/lib/levels";
 import { PARAGRAPHS, TECHNIQUE_NAMES } from "@/lib/paragraphs";
@@ -25,7 +27,11 @@ import {
   transcribe,
   sttSupported,
   compareSpeech,
+  wordDiff,
+  fluencyMetrics,
   type ComparisonResult,
+  type WordDiff,
+  type FluencyMetrics,
 } from "@/lib/web-speech";
 import { useRecorder } from "@/hooks/use-recorder";
 import { cn, formatSeconds } from "@/lib/utils";
@@ -42,8 +48,26 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ScoreRing } from "@/components/score-ring";
+import { Ink, Reveal, Waveform, ScoreTrend } from "@/components/primitives";
 
 type Phase = "idle" | "recording" | "transcribing" | "result" | "error";
+
+const SPEEDS = [0.5, 0.75, 0.95, 1.1] as const;
+
+/** Split into sentences for "listen to just this one." */
+function splitSentences(text: string): string[] {
+  return text
+    .replace(/([.!?])(?=\s)/g, "$1|")
+    .split("|")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 1);
+}
+
+const STATUS_STYLE: Record<string, string> = {
+  hit: "text-emerald-700 dark:text-emerald-400",
+  soft: "text-amber-700 dark:text-amber-400",
+  miss: "text-rose-600 dark:text-rose-400",
+};
 
 export function PracticeClient() {
   const [level, setLevel] = useState("basic");
@@ -52,22 +76,34 @@ export function PracticeClient() {
     [level],
   );
   const [selectedId, setSelectedId] = useState(items[0]?.id ?? "");
-  const paragraph =
-    PARAGRAPHS.find((p) => p.id === selectedId) ?? items[0];
+  const paragraph = PARAGRAPHS.find((p) => p.id === selectedId) ?? items[0];
 
   const [rate, setRate] = useState(0.95);
   const [speaking, setSpeaking] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [transcript, setTranscript] = useState("");
   const [result, setResult] = useState<ComparisonResult | null>(null);
+  const [diff, setDiff] = useState<WordDiff | null>(null);
+  const [metrics, setMetrics] = useState<FluencyMetrics | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // shadowing state
+  const [shadowing, setShadowing] = useState(false);
+  const [sIdx, setSIdx] = useState(0);
+  const [speedTier, setSpeedTier] = useState(0); // 0..2
+
   const recorder = useRecorder();
-  const { records, addRecord, addSeconds, settings } = useAppStore();
+  const { records, addRecord, addSeconds, logMissed, settings } = useAppStore();
 
   const info = levelInfo(paragraph.level);
   const best = bestScore(records, paragraph.id);
   const last = lastScore(records, paragraph.id);
+  const sentences = useMemo(() => splitSentences(paragraph.text), [paragraph.text]);
+  const shadowSpeeds = [0.6, 0.8, 1.0];
+  const trendScores = useMemo(
+    () => (records[paragraph.id] ?? []).slice(0, 8).reverse().map((r) => r.score),
+    [records, paragraph.id],
+  );
 
   function chooseLevel(next: string) {
     setLevel(next);
@@ -82,11 +118,15 @@ export function PracticeClient() {
     setPhase("idle");
     setTranscript("");
     setResult(null);
+    setDiff(null);
+    setMetrics(null);
     setError(null);
+    setSIdx(0);
+    setSpeedTier(0);
     recorder.cancel();
   }
 
-  async function listen() {
+  function listen() {
     stopSpeaking();
     setSpeaking(true);
     const ok = speak(paragraph.text, {
@@ -96,20 +136,34 @@ export function PracticeClient() {
     });
     if (!ok) {
       setSpeaking(false);
-      setError(
-        "This browser has no speech voices. Try Chrome or Edge for the model audio.",
-      );
+      setError("This browser has no speech voices. Try Chrome or Edge for model audio.");
     }
+  }
+
+  function listenSentence(i: number) {
+    stopSpeaking();
+    setSpeaking(true);
+    speak(sentences[i], { rate, voice: settings.voice, onEnd: () => setSpeaking(false) });
+  }
+
+  /* ── Shadowing ─────────────────────────────────────────── */
+  function shadowPlay() {
+    stopSpeaking();
+    setSpeaking(true);
+    speak(sentences[sIdx], {
+      rate: shadowSpeeds[speedTier],
+      voice: settings.voice,
+      onEnd: () => setSpeaking(false),
+    });
   }
 
   const lastTranscriptionRef = useRef("");
   const elapsedAtStopRef = useRef(0);
 
-  /** Starts live transcription; the final text is scored when recording stops. */
   async function beginTranscription() {
     if (!sttSupported()) {
       setError(
-        "This browser can't transcribe speech live — the recording still works, but you'll score it manually. Chrome or Edge work best.",
+        "This browser can't transcribe live — recording still works, but scoring will be manual. Chrome or Edge are best.",
       );
       return;
     }
@@ -120,8 +174,6 @@ export function PracticeClient() {
       });
       if (text) lastTranscriptionRef.current = text;
     } catch (e: any) {
-      // Silence or capture errors are expected mid-recording; we score
-      // whatever we captured when the user taps stop.
       if (e?.message === "stt-not-allowed") {
         setError("Microphone permission was denied — allow the mic to be scored automatically.");
       }
@@ -129,7 +181,10 @@ export function PracticeClient() {
   }
 
   async function startRecording() {
-    resetSession();
+    if (phase === "recording") return;
+    stopSpeaking();
+    setSpeaking(false);
+    setShadowing(false);
     lastTranscriptionRef.current = "";
     elapsedAtStopRef.current = 0;
     setPhase("recording");
@@ -142,62 +197,79 @@ export function PracticeClient() {
     elapsedAtStopRef.current = stoppedAt;
     await recorder.stop();
     setPhase("transcribing");
-    await new Promise((r) => setTimeout(r, 300)); // let final STT results land
+    await new Promise((r) => setTimeout(r, 300));
     const text = lastTranscriptionRef.current.trim();
     if (!text) {
       setError(
         sttSupported()
           ? "We didn't catch any words to compare. Check your microphone and try again."
-          : "Auto-scoring needs a browser with live transcription (Chrome or Edge). Your recording is saved — play it back and compare with the model.",
+          : "Auto-scoring needs live transcription (Chrome or Edge). Your recording is saved — play it back and compare with the model.",
       );
       setPhase("error");
       return;
     }
     const cmp = compareSpeech(paragraph.text, text);
+    const d = wordDiff(paragraph.text, text);
+    const m = fluencyMetrics(text, stoppedAt);
     setResult(cmp);
+    setDiff(d);
+    setMetrics(m);
     addRecord(paragraph.id, {
       date: Date.now(),
       score: cmp.score,
       technique: paragraph.technique ?? 0,
     });
     addSeconds(Math.max(10, stoppedAt));
+    // tally the words that slipped, for the "most-missed" view
+    const words = paragraph.text.split(/\s+/).filter(Boolean);
+    const missed = d.words
+      .map((st, idx) => (st === "miss" ? words[idx] : null))
+      .filter((w): w is string => Boolean(w));
+    if (missed.length) logMissed(missed);
     setPhase("result");
   }
 
-  const missingSet = new Set(result?.missing ?? []);
+  const displayWords = useMemo(
+    () => paragraph.text.split(/\s+/).filter(Boolean),
+    [paragraph.text],
+  );
+
+  /* ───────────────────────────────────────────────────────── */
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:py-10">
       {/* Header */}
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Practice out loud
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Pick a paragraph, listen, then record yourself. No levels to
-            clear — just pick where you want to practice today.
-          </p>
+      <Reveal>
+        <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+              Practice <Ink>out loud</Ink>
+            </h1>
+            <p className="mt-2 max-w-md text-sm text-muted-foreground">
+              Pick a paragraph, listen to the model, then record yourself. No
+              level to clear — just pick where you want to practice today.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {LEVELS.map((l) => (
+              <Button
+                key={l.id}
+                variant={level === l.id ? "default" : "outline"}
+                size="sm"
+                onClick={() => chooseLevel(l.id)}
+              >
+                {l.name}
+              </Button>
+            ))}
+          </div>
         </div>
-        <div className="flex gap-2">
-          {LEVELS.map((l) => (
-            <Button
-              key={l.id}
-              variant={level === l.id ? "default" : "outline"}
-              size="sm"
-              onClick={() => chooseLevel(l.id)}
-            >
-              {l.name}
-            </Button>
-          ))}
-        </div>
-      </div>
+      </Reveal>
 
-      <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
+      <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
         {/* Paragraph list */}
         <div className="space-y-3">
-          <h2 className="text-sm font-medium uppercase tracking-wider text-muted-foreground">
-            {info.name} paragraphs · {items.length}
+          <h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            {info.name} · {items.length} pieces
           </h2>
           {items.map((p) => {
             const b = bestScore(records, p.id);
@@ -210,28 +282,23 @@ export function PracticeClient() {
                   resetSession();
                 }}
                 className={cn(
-                  "w-full rounded-xl border bg-card p-4 text-left transition-all hover:bg-accent",
+                  "press w-full rounded-xl border bg-card p-4 text-left transition-all hover:bg-accent/50",
                   active && "border-primary ring-2 ring-primary/20",
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium">{p.title}</span>
                   {b !== null ? (
-                    <Badge variant={b >= 85 ? "default" : "secondary"}>
-                      {b}%
-                    </Badge>
+                    <Badge variant={b >= 85 ? "default" : "secondary"}>{b}%</Badge>
                   ) : (
-                    <span className="text-xs text-muted-foreground">
-                      new
-                    </span>
+                    <span className="text-xs text-muted-foreground">new</span>
                   )}
                 </div>
                 <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                   {p.text.slice(0, 90)}…
                 </p>
                 {p.technique && (
-                  <p className="mt-1.5 flex items-center gap-1 text-[11px] text-primary">
-                    <Lightbulb className="size-3" />
+                  <p className="mt-1.5 text-[11px] font-medium text-primary">
                     {TECHNIQUE_NAMES[p.technique]}
                   </p>
                 )}
@@ -242,85 +309,167 @@ export function PracticeClient() {
 
         {/* Main panel */}
         <div className="space-y-5">
-          <Card className="rounded-xl">
-            <CardContent className="p-5">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <Badge variant="outline" className="mb-1">
-                    {info.name}
-                  </Badge>
-                  <h3 className="text-lg font-semibold">{paragraph.title}</h3>
-                </div>
-                {best !== null && (
-                  <div className="text-right text-xs text-muted-foreground">
-                    <div>
-                      Best <span className="font-semibold text-foreground">{best}%</span>
-                    </div>
-                    {last !== null && last !== best && (
+          <Reveal>
+            <Card className="rounded-xl">
+              <CardContent className="p-5 sm:p-6">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <Badge variant="outline" className="mb-1.5">
+                      {info.name}
+                    </Badge>
+                    <h3 className="font-display text-xl font-semibold">
+                      {paragraph.title}
+                    </h3>
+                  </div>
+                  {best !== null && (
+                    <div className="text-right text-xs text-muted-foreground">
                       <div>
-                        Last <span className="font-semibold text-foreground">{last}%</span>
+                        Best <span className="font-semibold text-foreground">{best}%</span>
+                      </div>
+                      {last !== null && last !== best && (
+                        <div>
+                          Last{" "}
+                          <span className="font-semibold text-foreground">{last}%</span>
+                        </div>
+                      )}
                     </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Model audio */}
-              <div className="mt-4 rounded-lg border bg-muted/40 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                    <Volume2 className="size-4" /> Model voice
-                    {speaking && (
-                      <span className="flex items-center gap-1 text-primary">
-                        <Loader2 className="size-3 animate-spin" /> speaking…
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    Speed
-                    <Slider
-                      value={[rate * 100]}
-                      min={50}
-                      max={150}
-                      step={5}
-                      onValueChange={(v) => setRate(v[0] / 100)}
-                      className="w-24"
-                    />
-                    <span className="w-9">{Math.round(rate * 100)}%</span>
-                  </div>
+                  )}
                 </div>
-                <p className="mt-3 text-[15px] leading-7 text-foreground/90">
-                  {paragraph.text}
-                </p>
-                <div className="mt-3 flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={listen}
-                    disabled={speaking}
-                  >
-                    <Play className="size-4" /> {speaking ? "Speaking…" : "Play"}
+
+                {/* The text as tappable sentences */}
+                <div className="mt-4 rounded-lg bg-muted/40 p-4">
+                  <p className="text-[15px] leading-7 text-foreground/90">
+                    {sentences.map((s, i) => (
+                      <span key={i}>
+                        <button
+                          onClick={() => listenSentence(i)}
+                          className="group -mx-1 rounded px-1 text-left transition-colors hover:bg-accent"
+                          aria-label={`Play sentence ${i + 1}`}
+                        >
+                          {s}
+                        </button>{" "}
+                      </span>
+                    ))}
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Tap any sentence to hear just that one.
+                  </p>
+                </div>
+
+                {/* Playback controls */}
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="secondary" onClick={listen} disabled={speaking} className="press">
+                    <Play className="size-4" /> {speaking ? "Speaking…" : "Play all"}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => stopSpeaking()}>
                     <Pause className="size-4" /> Stop
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => speak(paragraph.text, { rate: 0.6, voice: settings.voice })}
-                  >
-                    <Repeat className="size-4" /> Slow version
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs text-muted-foreground">Pace</span>
+                    {SPEEDS.map((s) => (
+                      <button
+                        key={s}
+                        onClick={() => setRate(s)}
+                        className={cn(
+                          "press rounded-md px-2 py-1 text-xs font-medium transition-colors",
+                          rate === s
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {s}×
+                      </button>
+                    ))}
+                  </div>
                 </div>
+              </CardContent>
+            </Card>
+          </Reveal>
+
+          {/* Shadowing mode */}
+          <Card className="rounded-xl border-dashed">
+            <CardContent className="p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Timer className="size-4.5 text-primary" />
+                  <h3 className="font-semibold">Shadowing mode</h3>
+                </div>
+                <Button
+                  size="sm"
+                  variant={shadowing ? "default" : "outline"}
+                  onClick={() => {
+                    setShadowing((v) => !v);
+                    if (shadowing) stopSpeaking();
+                    setSIdx(0);
+                    setSpeedTier(0);
+                  }}
+                >
+                  {shadowing ? "Off" : "Turn on"}
+                </Button>
               </div>
+
+              {shadowing && (
+                <div className="mt-4 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-muted-foreground">
+                      Sentence {sIdx + 1} of {sentences.length}
+                    </span>
+                    <div className="ml-auto flex items-center gap-1">
+                      <span className="mr-1 text-xs text-muted-foreground">Speed up:</span>
+                      {[0, 1, 2].map((t) => (
+                        <button
+                          key={t}
+                          onClick={() => setSpeedTier(t)}
+                          className={cn(
+                            "press rounded-md px-2 py-1 text-xs font-medium",
+                            speedTier === t
+                              ? "bg-primary text-primary-foreground"
+                              : "bg-muted text-muted-foreground",
+                          )}
+                        >
+                          {shadowSpeeds[t]}×
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border bg-muted/40 p-4">
+                    <p className="text-[15px] leading-7">“{sentences[sIdx]}”</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button size="sm" className="press" onClick={shadowPlay} disabled={speaking}>
+                        <Volume2 className="size-4" />
+                        {speaking ? "Speaking…" : "Hear it"}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={shadowPlay}>
+                        <Repeat className="size-4" /> Repeat
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          stopSpeaking();
+                          setSIdx((i) => Math.min(i + 1, sentences.length - 1));
+                          setSpeedTier(0);
+                        }}
+                      >
+                        <Check className="size-4" /> Next sentence
+                      </Button>
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Listen at {shadowSpeeds[speedTier]}×, then say it back out loud. When
+                    it feels easy, tap a faster speed and try the same line again.
+                  </p>
+                </div>
+              )}
             </CardContent>
           </Card>
 
           {/* Recorder */}
           <Card className="rounded-xl">
-            <CardContent className="p-5">
+            <CardContent className="p-5 sm:p-6">
               <div className="flex items-center justify-between">
-                <h3 className="font-semibold">Your turn — say it out loud</h3>
+                <h3 className="font-semibold">Your turn</h3>
                 {recorder.audioUrl && (
                   <Button size="sm" variant="ghost" onClick={() => recorder.cancel()}>
                     <RotateCcw className="size-4" /> Clear
@@ -330,34 +479,35 @@ export function PracticeClient() {
 
               {phase !== "recording" && !recorder.audioUrl && (
                 <Button
-                  className="mt-4"
+                  className="press mt-4 h-14 w-full sm:h-auto"
                   size="lg"
                   onClick={startRecording}
                 >
-                  <Mic className="size-5" /> Start recording
+                  <Mic className="size-5" /> Record yourself
                 </Button>
               )}
 
               {phase === "recording" && (
-                <div className="mt-4 flex items-center gap-4 rounded-lg border border-rose-500/30 bg-rose-500/5 p-4">
-                  <button
-                    onClick={stopRecording}
-                    className="flex size-14 items-center justify-center rounded-full bg-rose-500 text-white transition-transform hover:scale-105"
-                    aria-label="Stop recording"
-                  >
-                    <Square className="size-5" fill="currentColor" />
-                  </button>
-                  <div>
-                    <p className="font-medium text-rose-600 dark:text-rose-400">
-                      Recording… {formatSeconds(recorder.elapsed)}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      Speak the whole paragraph, then tap the square.
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Live transcription:{" "}
-                      <span className="text-foreground">{transcript || "—"}</span>
-                    </p>
+                <div className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/5 p-4">
+                  <div className="flex items-center gap-4">
+                    <button
+                      onClick={stopRecording}
+                      className="press flex size-16 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white shadow-lg"
+                      aria-label="Stop recording"
+                    >
+                      <Square className="size-6" fill="currentColor" />
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between text-sm">
+                        <span className="font-medium text-rose-600 dark:text-rose-400">
+                          Recording · {formatSeconds(recorder.elapsed)}
+                        </span>
+                      </div>
+                      <Waveform active className="mt-2" />
+                      <p className="mt-2 truncate text-xs text-muted-foreground">
+                        {transcript || "Listening…"}
+                      </p>
+                    </div>
                   </div>
                 </div>
               )}
@@ -366,19 +516,6 @@ export function PracticeClient() {
                 <div className="mt-4 flex items-center gap-3 rounded-lg border bg-muted/40 p-4 text-sm">
                   <Loader2 className="size-4 animate-spin text-primary" />
                   Listening finished — checking your words…
-                </div>
-              )}
-
-              {recorder.audioUrl && (
-                <div className="mt-4">
-                  <p className="mb-1 text-sm text-muted-foreground">
-                    Your recording:
-                  </p>
-                  <audio
-                    controls
-                    src={recorder.audioUrl}
-                    className="w-full"
-                  />
                 </div>
               )}
 
@@ -392,111 +529,109 @@ export function PracticeClient() {
           </Card>
 
           {/* Result */}
-          {phase === "result" && result && (
-            <Card className="rounded-xl border-primary/30">
-              <CardContent className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center">
-                <ScoreRing value={result.score} label="match" />
-                <div className="flex-1">
-                  <h3 className="text-lg font-semibold">
-                    {result.score >= 85
-                      ? "Excellent — nearly word-perfect!"
-                      : result.score >= 65
-                        ? "Good shape — a few words to fix."
-                        : "Solid start — let's run it again."}
-                  </h3>
-                  <p className="text-sm text-muted-foreground">
-                    We compared your speech word-by-word against the target
-                    (order-preserving). Filler words like “um” are ignored.
-                  </p>
-
-                  {result.missing.length > 0 && (
-                    <div className="mt-3">
-                      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                        Words we missed ({result.missing.length})
-                      </p>
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {result.missing.slice(0, 14).map((w, i) => (
-                          <span
-                            key={i}
-                            className="rounded-md bg-rose-500/10 px-2 py-0.5 text-sm text-rose-600 dark:text-rose-400"
-                          >
-                            {w}
-                          </span>
-                        ))}
-                      </div>
+          {phase === "result" && result && diff && metrics && (
+            <Reveal>
+              <Card className="rounded-xl border-primary/30">
+                <CardContent className="flex flex-col gap-5 p-5 sm:flex-row sm:p-6">
+                  <div className="flex flex-col items-center gap-2">
+                    <ScoreRing value={result.score} label="match" />
+                    <div className="text-center text-xs text-muted-foreground">
+                      {result.score >= 85
+                        ? "Word-for-word."
+                        : result.score >= 65
+                          ? "Close. A few to fix."
+                          : "Good start. Run it again."}
                     </div>
-                  )}
-
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" onClick={() => startRecording()}>
-                      <Repeat className="size-4" /> Retry recording
-                    </Button>
-                    <Button size="sm" variant="secondary" onClick={listen}>
-                      <Play className="size-4" /> Hear the model again
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        const next = PARAGRAPHS.find(
-                          (p) => p.id !== paragraph.id && p.level === paragraph.level,
-                        );
-                        if (next) {
-                          setSelectedId(next.id);
-                          resetSession();
-                        }
-                      }}
-                    >
-                      <Check className="size-4" /> Next paragraph
-                    </Button>
                   </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
 
-          {/* Highlight missing in text */}
-          {phase === "result" && result && (
-            <Card className="rounded-xl">
-              <CardContent className="p-5">
-                <h3 className="mb-3 font-semibold">
-                  Target with missed words highlighted
-                </h3>
-                <p className="text-[15px] leading-7">
-                  {paragraph.text
-                    .toLowerCase()
-                    .replace(/[^a-z0-9\s']/g, " ")
-                    .split(/\s+/)
-                    .filter(Boolean)
-                    .map((w, i) =>
-                      missingSet.has(w) ? (
-                        <span
-                          key={i}
-                          className="rounded bg-rose-500/15 px-0.5 text-rose-600 dark:text-rose-400"
-                        >
-                          {w}
-                        </span>
-                      ) : (
-                        <span key={i}>{w} </span>
-                      ),
+                  <div className="flex-1 space-y-4">
+                    {/* word-level diff */}
+                    <div>
+                      <div className="mb-2 flex items-center gap-3 text-xs text-muted-foreground">
+                        <span className="flex items-center gap-1"><span className="size-2.5 rounded-full bg-emerald-500" /> said it</span>
+                        <span className="flex items-center gap-1"><span className="size-2.5 rounded-full bg-amber-500" /> close</span>
+                        <span className="flex items-center gap-1"><span className="size-2.5 rounded-full bg-rose-500" /> missed</span>
+                      </div>
+                      <p className="text-[15px] leading-8">
+                        {displayWords.map((w, i) => {
+                          const st = diff.words[i];
+                          return (
+                            <span key={i} className={cn(st && STATUS_STYLE[st])}>
+                              {w}{" "}
+                            </span>
+                          );
+                        })}
+                      </p>
+                    </div>
+
+                    {/* fluency metrics */}
+                    <div className="grid grid-cols-3 gap-2">
+                      <Metric label="words / min" value={String(metrics.wordsPerMinute)} icon={<Waves className="size-3.5" />} />
+                      <Metric label="fillers" value={String(metrics.fillers)} icon={<Ear className="size-3.5" />} />
+                      <Metric label="pauses" value={String(metrics.pauses)} icon={<Timer className="size-3.5" />} />
+                    </div>
+
+                    {/* record & compare side by side */}
+                    {recorder.audioUrl && (
+                      <div>
+                        <p className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                          Record &amp; compare
+                        </p>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <ComparePane label="Model" onPlay={listen} />
+                          <ComparePane
+                            label="You"
+                            audioUrl={recorder.audioUrl}
+                          />
+                        </div>
+                      </div>
                     )}
-                </p>
-              </CardContent>
-            </Card>
+
+                    {/* trend */}
+                    <div>
+                      <p className="mb-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                        This paragraph, last {trendScores.length}
+                      </p>
+                      <ScoreTrend scores={trendScores} />
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" className="press" onClick={() => startRecording()}>
+                        <Repeat className="size-4" /> Retry
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={listen}>
+                        <Play className="size-4" /> Model again
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          const next = PARAGRAPHS.find(
+                            (p) => p.id !== paragraph.id && p.level === paragraph.level,
+                          );
+                          if (next) {
+                            setSelectedId(next.id);
+                            resetSession();
+                          }
+                        }}
+                      >
+                        <Check className="size-4" /> Next paragraph
+                      </Button>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </Reveal>
           )}
 
           {/* Progress */}
           <div className="flex items-center gap-3 rounded-xl border bg-muted/30 p-4 text-sm">
-            <TrendingUp className="size-4 shrink-0 text-primary" />
+            <Repeat className="size-4 shrink-0 text-primary" />
             <div className="flex-1">
               <p className="text-muted-foreground">
-                Progress on this paragraph (best of {records[paragraph.id]?.length ?? 0} attempts)
+                Progress on this piece (best of {records[paragraph.id]?.length ?? 0} tries)
               </p>
-              <Progress
-                value={best ?? 0}
-                className="mt-1.5"
-                indicatorClassName="bg-primary"
-              />
+              <Progress value={best ?? 0} className="mt-1.5" indicatorClassName="bg-primary" />
             </div>
             <span className="w-10 text-right font-semibold">{best ?? 0}%</span>
           </div>
@@ -504,16 +639,82 @@ export function PracticeClient() {
       </div>
 
       <div className="mt-8 text-center text-sm text-muted-foreground">
-        Want to practice a different way?{" "}
-        <Link href="/techniques" className="text-primary underline">
-          See the technique library
+        Want a different kind of practice?{" "}
+        <Link href="/techniques" className="text-primary underline underline-offset-2">
+          The technique library
         </Link>{" "}
         or{" "}
-        <Link href="/ai-speak" className="text-primary underline">
-          chat with the AI
+        <Link href="/ai-speak" className="text-primary underline underline-offset-2">
+          talk to the AI
         </Link>
         .
       </div>
+
+      {/* Thumb-sized, always-visible record button (mobile) */}
+      <div className="fixed bottom-5 right-5 z-40 sm:hidden">
+        <button
+          onClick={phase === "recording" ? stopRecording : startRecording}
+          className={cn(
+            "press flex size-16 items-center justify-center rounded-full shadow-xl ring-1 ring-black/5",
+            phase === "recording" ? "bg-rose-500 text-white" : "bg-primary text-primary-foreground",
+          )}
+          aria-label={phase === "recording" ? "Stop recording" : "Record"}
+        >
+          {phase === "recording" ? (
+            <Square className="size-6" fill="currentColor" />
+          ) : (
+            <Mic className="size-6" />
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  icon,
+}: {
+  label: string;
+  value: string;
+  icon: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-lg border bg-muted/40 p-3 text-center">
+      <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+        {icon}
+        {label}
+      </div>
+      <div className="mt-1 font-display text-xl font-semibold">{value}</div>
+    </div>
+  );
+}
+
+function ComparePane({
+  label,
+  onPlay,
+  audioUrl,
+}: {
+  label: string;
+  onPlay?: () => void;
+  audioUrl?: string;
+}) {
+  return (
+    <div className="rounded-lg border bg-muted/40 p-3">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          {label}
+        </span>
+        {onPlay && (
+          <Button size="sm" variant="outline" className="press h-7" onClick={onPlay}>
+            <Play className="size-3.5" /> Play
+          </Button>
+        )}
+      </div>
+      {audioUrl && (
+        <audio controls src={audioUrl} className="mt-2 h-8 w-full" />
+      )}
     </div>
   );
 }

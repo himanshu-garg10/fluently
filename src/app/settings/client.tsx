@@ -10,6 +10,8 @@ import {
   ShieldCheck,
   Database,
   Brain,
+  Languages,
+  Lightbulb,
 } from "lucide-react";
 import { useAppStore } from "@/lib/store";
 import { listEnglishVoices, speak, ttsSupported } from "@/lib/web-speech";
@@ -205,7 +207,7 @@ export function SettingsClient() {
                       variant="outline"
                       className="shrink-0"
                       onClick={() =>
-                        speak("Hi! This is how I will sound when I read the paragraphs and the AI replies for you.", {
+                        speak("Hi, this is how I will sound when I read the paragraphs and the AI replies for you.", {
                           voice: settings.voice,
                           rate: settings.rate,
                         })
@@ -217,6 +219,56 @@ export function SettingsClient() {
                 </div>
               </>
             )}
+            {/* target accent for the voice */}
+            <div className="space-y-1.5">
+              <label className="flex items-center gap-1.5 text-sm font-medium">
+                <Languages className="size-3.5" /> Speak in a
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {([
+                  ["neutral", "Neutral"],
+                  ["indian", "Indian"],
+                  ["us", "US"],
+                  ["uk", "UK"],
+                ] as const).map(([id, label]) => (
+                  <Button
+                    key={id}
+                    variant={settings.accent === id ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => {
+                      setSettings({ accent: id });
+                      flashSaved();
+                    }}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                The model and the AI lean toward this accent when they read
+                aloud. It only changes the voice, never the words.
+              </p>
+            </div>
+
+            {/* hinglish helper */}
+            <label className="flex items-center gap-3 text-sm">
+              <Switch
+                checked={settings.hinglish}
+                onCheckedChange={(c) => {
+                  setSettings({ hinglish: c });
+                  flashSaved();
+                }}
+              />
+              <span className="flex items-center gap-1.5">
+                <Lightbulb className="size-4 text-primary" />
+                Hinglish helper on the Talk page
+              </span>
+            </label>
+            <p className="-mt-2 text-xs text-muted-foreground">
+              When on, the Talk page shows a plain-Hindi meaning under harder
+              words you say or read.
+            </p>
+
             <label className="flex items-center gap-3 text-sm">
               <Switch
                 checked={settings.autoPlayReplies}
